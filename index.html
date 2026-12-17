@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stamp card</title>
+<script>const BRAND = 'Yancha Dogs'; // the only place the name lives</script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; display: flex; justify-content: center; align-items: center; padding: 20px;
+    font-family: system-ui, sans-serif; background: #c2571a; color: #43210f; }
+  main { width: 100%; max-width: 400px; background: #fff4e0; border-radius: 24px; padding: 28px 20px; text-align: center; }
+  h1 { margin: 0 0 4px; font-size: 2rem; }
+  #msg { min-height: 1.5em; margin: 8px 0 16px; font-size: 1.1rem; font-weight: 600; }
+  #grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .paw { width: 100%; aspect-ratio: 1; overflow: visible; fill: #fde3bd; stroke: #c98a4b; stroke-width: 4; }
+  .paw.on { fill: #d9621e; stroke: #8f3a0d; }
+  .paw.new { animation: pop .8s ease-out; }
+  @keyframes pop { 0% { transform: scale(0); } 60% { transform: scale(1.35); } 100% { transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .paw.new { animation: none; } }
+  #count { font-size: 1.8rem; font-weight: 700; margin: 18px 0 0; }
+  #free { margin-top: 18px; }
+  #free strong { display: block; font-size: 2.4rem; color: #a8430c; margin-bottom: 12px; }
+  button { width: 100%; padding: 18px; font: inherit; font-size: 1.2rem; font-weight: 700; border: 0; border-radius: 14px; background: #8f3a0d; color: #fff; }
+  .note { color: #6b6560; font-size: .8rem; margin: 22px 0 0; }
+  a { display: inline-block; padding: 12px; color: #6b6560; font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="brand"></h1>
+  <p id="msg" role="status"></p>
+  <div id="grid" aria-hidden="true"></div>
+  <p id="count" aria-live="polite"></p>
+  <div id="free" hidden>
+    <strong>10th visit free!</strong>
+    <button id="redeem" type="button">Redeem (staff)</button>
+  </div>
+  <p class="note">Demo only - real stamps use secure NTAG 424 chips</p>
+  <a id="reset" href="#">Reset demo</a>
+</main>
+<script id="logic">
+const GOAL = 10;
+function applyTap(state, now) {
+  if (state.stamps >= GOAL) return { state, result: 'reward' }; // full card waits for redeem
+  if (now - state.last < 10000) return { state, result: 'too_soon' };
+  const next = { ...state, stamps: state.stamps + 1, last: now };
+  return { state: next, result: next.stamps >= GOAL ? 'reward' : 'stamped' };
+}
+</script>
+<script>
+const KEY = 'tapstamp_demo';
+const $ = id => document.getElementById(id);
+$('brand').textContent = BRAND;
+document.title = `${BRAND} stamp card`;
+const PAW = '<ellipse cx="50" cy="68" rx="25" ry="21"/><ellipse cx="15" cy="46" rx="11" ry="15"/>' +
+  '<ellipse cx="37" cy="22" rx="11" ry="15"/><ellipse cx="63" cy="22" rx="11" ry="15"/><ellipse cx="85" cy="46" rx="11" ry="15"/>';
+const fresh = () => ({ stamps: 0, rewards: 0, last: 0 });
+const load = () => {
+  try { return { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return fresh(); }
+};
+const save = s => localStorage.setItem(KEY, JSON.stringify(s));
+
+function render(s, isNew, msg = '') {
+  $('grid').innerHTML = Array.from({ length: GOAL }, (_, i) =>
+    `<svg viewBox="0 0 100 100" class="paw${i < s.stamps ? ' on' : ''}${isNew && i === s.stamps - 1 ? ' new' : ''}">${PAW}</svg>`).join('');
+  $('count').textContent = `${s.stamps} of ${GOAL}`;
+  $('free').hidden = s.stamps < GOAL;
+  $('msg').textContent = msg;
+}
+
+function start() {
+  const url = new URL(location.href);
+  const before = load();
+  if (url.searchParams.get('tap') !== '1') return render(before);
+  const { state, result } = applyTap(before, Date.now());
+  save(state);
+  url.searchParams.delete('tap');
+  history.replaceState(null, '', url);
+  const added = state.stamps > before.stamps;
+  render(state, added, result === 'too_soon' ? 'Already stamped - wait a few seconds' : added ? 'Stamp added!' : '');
+}
+
+$('redeem').onclick = () => {
+  const s = load();
+  if (s.stamps < GOAL) return;
+  const next = { ...s, stamps: 0, rewards: s.rewards + 1 };
+  save(next);
+  render(next, false, 'Redeemed. Enjoy!');
+};
+
+let armed;
+$('reset').onclick = e => {
+  e.preventDefault();
+  if (armed) {
+    clearTimeout(armed);
+    armed = 0;
+    save(fresh());
+    render(fresh(), false, 'Demo reset');
+    $('reset').textContent = 'Reset demo';
+    return;
+  }
+  $('reset').textContent = 'Tap again to reset';
+  armed = setTimeout(() => { armed = 0; $('reset').textContent = 'Reset demo'; }, 4000);
+};
+
+start();
+</script>
+</body>
+</html>
